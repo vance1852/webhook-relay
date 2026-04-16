@@ -1,5 +1,5 @@
 from datetime import datetime
-from app import db
+from extensions import db
 import json
 
 class WebhookEndpoint(db.Model):

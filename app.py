@@ -5,10 +5,10 @@ import requests
 import uuid
 from datetime import datetime, timedelta
 from flask import Flask, request, jsonify
-from flask_sqlalchemy import SQLAlchemy
 from celery import Celery
 from celery.exceptions import MaxRetriesExceededError
 from functools import wraps
+from extensions import db
 
 app = Flask(__name__)
 
@@ -18,7 +18,11 @@ app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'dev-secret-key')
 app.config['CELERY_BROKER_URL'] = 'redis://localhost:6379/0'
 app.config['CELERY_RESULT_BACKEND'] = 'redis://localhost:6379/0'
 
-db = SQLAlchemy(app)
+db.init_app(app)
+
+# 创建数据库表
+with app.app_context():
+    db.create_all()
 
 def make_celery(app):
     celery = Celery(
@@ -38,12 +42,6 @@ def make_celery(app):
 
 celery = make_celery(app)
 
-from models import WebhookEndpoint, WebhookRequest, ForwardResult
-
-@app.before_first_request
-def create_tables():
-    db.create_all()
-
 def validate_json(*required_fields):
     def decorator(f):
         @wraps(f)
@@ -61,6 +59,7 @@ def validate_json(*required_fields):
 @app.route('/api/endpoints', methods=['POST'])
 @validate_json('name', 'target_urls')
 def create_endpoint():
+    from models import WebhookEndpoint
     data = request.get_json()
     name = data['name']
     target_urls = data['target_urls']
@@ -96,6 +95,7 @@ def create_endpoint():
 
 @app.route('/api/endpoints', methods=['GET'])
 def list_endpoints():
+    from models import WebhookEndpoint
     endpoints = WebhookEndpoint.query.all()
     return jsonify([{
         'id': ep.id,
@@ -109,6 +109,7 @@ def list_endpoints():
 
 @app.route('/api/endpoints/<endpoint_id>', methods=['GET'])
 def get_endpoint(endpoint_id):
+    from models import WebhookEndpoint
     endpoint = WebhookEndpoint.query.get(endpoint_id)
     if not endpoint:
         return jsonify({'error': 'Endpoint not found'}), 404
@@ -126,6 +127,7 @@ def get_endpoint(endpoint_id):
 
 @app.route('/api/endpoints/<endpoint_id>', methods=['PUT'])
 def update_endpoint(endpoint_id):
+    from models import WebhookEndpoint
     endpoint = WebhookEndpoint.query.get(endpoint_id)
     if not endpoint:
         return jsonify({'error': 'Endpoint not found'}), 404
@@ -158,6 +160,7 @@ def update_endpoint(endpoint_id):
 
 @app.route('/api/endpoints/<endpoint_id>', methods=['DELETE'])
 def delete_endpoint(endpoint_id):
+    from models import WebhookEndpoint
     endpoint = WebhookEndpoint.query.get(endpoint_id)
     if not endpoint:
         return jsonify({'error': 'Endpoint not found'}), 404
@@ -169,6 +172,7 @@ def delete_endpoint(endpoint_id):
 
 @app.route('/webhook/<endpoint_id>', methods=['POST'])
 def receive_webhook(endpoint_id):
+    from models import WebhookEndpoint, WebhookRequest, ForwardResult
     endpoint = WebhookEndpoint.query.get(endpoint_id)
     if not endpoint or not endpoint.enabled:
         return '', 404
@@ -215,6 +219,7 @@ def receive_webhook(endpoint_id):
 
 @celery.task(bind=True, max_retries=5)
 def forward_webhook(self, forward_result_id, target_url, request_body):
+    from models import ForwardResult
     try:
         forward_result = ForwardResult.query.get(forward_result_id)
         if not forward_result:
@@ -249,6 +254,7 @@ def forward_webhook(self, forward_result_id, target_url, request_body):
 
 @app.route('/api/logs', methods=['GET'])
 def get_logs():
+    from models import WebhookRequest, ForwardResult
     endpoint_id = request.args.get('endpoint_id')
     start_time = request.args.get('start_time')
     end_time = request.args.get('end_time')
