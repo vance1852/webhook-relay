@@ -1,3 +1,4 @@
+import sys
 import requests
 import hmac
 import hashlib
@@ -44,18 +45,18 @@ def compute_signature(secret, body):
 
 def test_webhook_relay():
     print('=' * 60)
-    print('Webhook Relay Service 测试脚本')
+    print('Webhook Relay Service Test')
     print('=' * 60)
     
-    print('\n[步骤 1] 启动测试目标服务器...')
+    print('\n[Step 1] Starting test target server...')
     received_webhooks = create_test_target_server()
-    print('✓ 测试目标服务器已启动 (http://localhost:5001)')
+    print('[OK] Test target server started (http://localhost:5001)')
     
-    print('\n[步骤 2] 创建 webhook 端点...')
+    print('\n[Step 2] Creating webhook endpoint...')
     create_response = requests.post(
         f'{BASE_URL}/api/endpoints',
         json={
-            'name': '测试端点',
+            'name': 'Test Endpoint',
             'target_urls': [
                 'http://localhost:5001/target1',
                 'http://localhost:5001/target2'
@@ -65,22 +66,22 @@ def test_webhook_relay():
     )
     
     if create_response.status_code != 201:
-        print(f'✗ 创建端点失败: {create_response.text}')
+        print(f'[FAIL] Create endpoint failed: {create_response.text}')
         return
     
     endpoint = create_response.json()
-    print(f'✓ 端点创建成功')
+    print('[OK] Endpoint created successfully')
     print(f'  - ID: {endpoint["id"]}')
     print(f'  - Secret: {endpoint["secret"]}')
-    print(f'  - 接收 URL: {endpoint["receive_url"]}')
-    print(f'  - 目标 URL: {endpoint["target_urls"]}')
+    print(f'  - Receive URL: {endpoint["receive_url"]}')
+    print(f'  - Target URLs: {endpoint["target_urls"]}')
     
-    print('\n[步骤 3] 获取所有端点列表...')
+    print('\n[Step 3] Getting all endpoints...')
     list_response = requests.get(f'{BASE_URL}/api/endpoints')
     endpoints = list_response.json()
-    print(f'✓ 共找到 {len(endpoints)} 个端点')
+    print(f'[OK] Found {len(endpoints)} endpoints')
     
-    print('\n[步骤 4] 发送带正确签名的 webhook...')
+    print('\n[Step 4] Sending webhook with correct signature...')
     webhook_body = json.dumps({'event': 'test', 'data': 'Hello Webhook!', 'timestamp': int(time.time())})
     signature = compute_signature(endpoint['secret'], webhook_body)
     
@@ -94,13 +95,13 @@ def test_webhook_relay():
     )
     
     if webhook_response.status_code == 202:
-        print(f'✓ Webhook 已接受，状态码: {webhook_response.status_code}')
+        print(f'[OK] Webhook accepted, status code: {webhook_response.status_code}')
         log_id = webhook_response.json()['log_id']
-        print(f'  - 日志 ID: {log_id}')
+        print(f'  - Log ID: {log_id}')
     else:
-        print(f'✗ Webhook 发送失败: {webhook_response.status_code} - {webhook_response.text}')
+        print(f'[FAIL] Webhook send failed: {webhook_response.status_code} - {webhook_response.text}')
     
-    print('\n[步骤 5] 测试错误签名...')
+    print('\n[Step 5] Testing wrong signature...')
     bad_signature = compute_signature('wrong-secret', webhook_body)
     bad_response = requests.post(
         f'{BASE_URL}/webhook/{endpoint["id"]}',
@@ -112,38 +113,38 @@ def test_webhook_relay():
     )
     
     if bad_response.status_code == 401:
-        print(f'✓ 错误签名正确被拒绝，状态码: {bad_response.status_code}')
+        print(f'[OK] Wrong signature correctly rejected, status code: {bad_response.status_code}')
     else:
-        print(f'✗ 错误签名测试失败: {bad_response.status_code}')
+        print(f'[FAIL] Wrong signature test failed: {bad_response.status_code}')
     
-    print('\n[步骤 6] 等待 Celery 任务执行...')
+    print('\n[Step 6] Waiting for Celery tasks to execute...')
     time.sleep(3)
     
-    print(f'\n[步骤 7] 检查目标服务器接收情况...')
-    print(f'✓ 目标服务器共收到 {len(received_webhooks)} 个 webhook')
+    print(f'\n[Step 7] Checking target server reception...')
+    print(f'[OK] Target server received {len(received_webhooks)} webhooks')
     for idx, wh in enumerate(received_webhooks, 1):
         print(f'  {idx}. {wh["target"]}: {wh["data"]}')
     
-    print('\n[步骤 8] 查询日志...')
+    print('\n[Step 8] Querying logs...')
     logs_response = requests.get(f'{BASE_URL}/api/logs?endpoint_id={endpoint["id"]}')
     logs = logs_response.json()
-    print(f'✓ 共找到 {len(logs)} 条日志记录')
+    print(f'[OK] Found {len(logs)} log records')
     for log in logs:
-        print(f'  - ID: {log["id"]}, 状态: {log["status"]}, 重试次数: {log["retry_count"]}')
-        print(f'    接收时间: {log["received_at"]}')
+        print(f'  - ID: {log["id"]}, Status: {log["status"]}, Retry: {log["retry_count"]}')
+        print(f'    Received at: {log["received_at"]}')
         if log['target_results']:
-            print(f'    目标结果: {log["target_results"]}')
+            print(f'    Target results: {log["target_results"]}')
     
-    print('\n[步骤 9] 更新端点...')
+    print('\n[Step 9] Updating endpoint...')
     update_response = requests.put(
         f'{BASE_URL}/api/endpoints/{endpoint["id"]}',
-        json={'name': '更新后的测试端点', 'enabled': False}
+        json={'name': 'Updated Test Endpoint', 'enabled': False}
     )
     if update_response.status_code == 200:
         updated = update_response.json()
-        print(f'✓ 端点已更新: {updated["name"]}, 启用状态: {updated["enabled"]}')
+        print(f'[OK] Endpoint updated: {updated["name"]}, Enabled: {updated["enabled"]}')
     
-    print('\n[步骤 10] 测试禁用的端点...')
+    print('\n[Step 10] Testing disabled endpoint...')
     disabled_response = requests.post(
         f'{BASE_URL}/webhook/{endpoint["id"]}',
         data=webhook_body,
@@ -153,36 +154,36 @@ def test_webhook_relay():
         }
     )
     if disabled_response.status_code == 404:
-        print(f'✓ 禁用的端点正确返回 404')
+        print(f'[OK] Disabled endpoint correctly returned 404')
     
-    print('\n[步骤 11] 重新启用端点...')
+    print('\n[Step 11] Toggling endpoint back on...')
     toggle_response = requests.post(f'{BASE_URL}/api/endpoints/{endpoint["id"]}/toggle')
     if toggle_response.status_code == 200:
         toggled = toggle_response.json()
-        print(f'✓ 端点状态已切换，启用状态: {toggled["enabled"]}')
+        print(f'[OK] Endpoint toggled, Enabled: {toggled["enabled"]}')
     
-    print('\n[步骤 12] 删除端点...')
+    print('\n[Step 12] Deleting endpoint...')
     delete_response = requests.delete(f'{BASE_URL}/api/endpoints/{endpoint["id"]}')
     if delete_response.status_code == 204:
-        print(f'✓ 端点已删除')
+        print(f'[OK] Endpoint deleted')
     
     print('\n' + '=' * 60)
-    print('测试完成！')
+    print('Test completed!')
     print('=' * 60)
-    print('\n注意事项:')
-    print('1. 确保 Redis 服务正在运行')
-    print('2. 确保 Celery worker 已启动: celery -A app.celery worker --loglevel=info --pool=solo')
-    print('3. 确保 Flask 应用已启动: python app.py')
+    print('\nNotes:')
+    print('1. Make sure Redis is running')
+    print('2. Make sure Celery worker is started: celery -A app.celery worker --loglevel=info --pool=solo')
+    print('3. Make sure Flask app is started: python app.py')
 
 if __name__ == '__main__':
     try:
         test_webhook_relay()
     except requests.exceptions.ConnectionError:
-        print('\n✗ 无法连接到服务器，请确保:')
-        print('  1. Flask 应用正在运行 (python app.py)')
-        print('  2. Redis 服务正在运行')
-        print('  3. Celery worker 已启动')
+        print('\n[FAIL] Cannot connect to server, please make sure:')
+        print('  1. Flask app is running (python app.py)')
+        print('  2. Redis is running')
+        print('  3. Celery worker is started')
     except Exception as e:
-        print(f'\n✗ 测试出错: {e}')
+        print(f'\n[FAIL] Test error: {e}')
         import traceback
         traceback.print_exc()

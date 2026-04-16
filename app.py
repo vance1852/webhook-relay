@@ -24,6 +24,13 @@ def make_celery(app):
         backend=app.config['CELERY_RESULT_BACKEND']
     )
     celery.conf.update(app.config)
+    
+    class ContextTask(celery.Task):
+        def __call__(self, *args, **kwargs):
+            with app.app_context():
+                return self.run(*args, **kwargs)
+    
+    celery.Task = ContextTask
     return celery
 
 celery = make_celery(app)
@@ -68,7 +75,26 @@ class WebhookLog(db.Model):
             'target_results': json.loads(self.target_results) if self.target_results else []
         }
 
-@celery.task(bind=True, max_retries=5)
+def update_log_results(log_id, result):
+    log = WebhookLog.query.get(log_id)
+    if log:
+        results = json.loads(log.target_results) if log.target_results else []
+        results.append(result)
+        log.target_results = json.dumps(results)
+        
+        all_success = all(r.get('status') == 'success' for r in results)
+        if all_success:
+            log.status = 'success'
+        else:
+            has_retrying = any(r.get('status') == 'retrying' for r in results)
+            if has_retrying:
+                log.status = 'retrying'
+            else:
+                log.status = 'failed'
+        
+        db.session.commit()
+
+@celery.task(bind=True, max_retries=5, name='app.forward_webhook')
 def forward_webhook(self, log_id, target_url, request_body):
     import requests
     try:
@@ -79,20 +105,29 @@ def forward_webhook(self, log_id, target_url, request_body):
             timeout=10
         )
         response.raise_for_status()
-        return {
+        result = {
             'target_url': target_url,
             'status': 'success',
             'status_code': response.status_code
         }
+        update_log_results(log_id, result)
+        return result
     except Exception as e:
         if self.request.retries < self.max_retries:
             retry_delay = 2 ** self.request.retries
+            log = WebhookLog.query.get(log_id)
+            if log:
+                log.retry_count = max(log.retry_count, self.request.retries + 1)
+                log.status = 'retrying'
+                db.session.commit()
             raise self.retry(countdown=retry_delay)
-        return {
+        result = {
             'target_url': target_url,
             'status': 'failed',
             'error': str(e)
         }
+        update_log_results(log_id, result)
+        return result
 
 def verify_signature(secret, request_body, signature):
     computed = hmac.new(
