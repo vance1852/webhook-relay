@@ -66,7 +66,7 @@ class ForwardResult(db.Model):
     last_attempt_at = db.Column(db.DateTime)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
-@celery.task(bind=True, max_retries=5)
+@celery.task(bind=True, max_retries=5, name='app.forward_webhook')
 def forward_webhook(self, request_id, target_url, request_body):
     try:
         result = ForwardResult.query.filter_by(
@@ -287,4 +287,4 @@ def get_logs():
 if __name__ == '__main__':
     with app.app_context():
         db.create_all()
-    app.run(debug=True)
+    app.run(debug=False)
